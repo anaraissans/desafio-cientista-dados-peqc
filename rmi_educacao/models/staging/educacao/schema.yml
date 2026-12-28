@@ -1,0 +1,59 @@
+version: 2
+
+models:
+  - name: stg_educacao__aluno
+    description: Cadastro de alunos com id_aluno em hexadecimal.
+    columns:
+      - name: id_aluno
+        description: Identificador único do aluno (TO_HEX do BYTES original).
+        tests:
+          - not_null
+          - unique
+
+  - name: stg_educacao__escola
+    columns:
+      - name: id_escola
+        tests:
+          - not_null
+          - unique
+
+  - name: stg_educacao__turma
+    columns:
+      - name: id_aluno
+        tests:
+          - not_null
+      - name: id_turma
+        tests:
+          - not_null
+
+  - name: stg_educacao__frequencia
+    columns:
+      - name: id_aluno
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_educacao__aluno')
+              field: id_aluno
+      - name: id_escola
+        tests:
+          - relationships:
+              to: ref('stg_educacao__escola')
+              field: id_escola
+      - name: disciplina
+        tests:
+          - accepted_values:
+              values: ['disciplina_1', 'disciplina_2', 'disciplina_3', 'disciplina_4']
+
+  - name: stg_educacao__avaliacao
+    columns:
+      - name: id_aluno
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_educacao__aluno')
+              field: id_aluno
+      - name: bimestre
+        tests:
+          - accepted_values:
+              values: [1, 2, 3, 4]
+              quote: false

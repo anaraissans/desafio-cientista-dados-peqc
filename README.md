@@ -1,206 +1,335 @@
-# Desafio Técnico - Cientista de Dados
+# Desafio técnico — Cientista de Dados (RMI / Educação)
 
-## Registro Municipal Integrado (RMI)
+Entrega do [desafio de dados da educação (RMI)](https://github.com/prefeitura-rio/desafio-cientista-dados-peqc): modelagem em **dbt** no **BigQuery**, com foco em **absenteísmo** (frequência escolar abaixo de **75%**), testes de qualidade e um notebook de exploração.
 
----
-
-## Contexto
-
-O **Registro Municipal Integrado (RMI)** é o data warehouse estratégico da Prefeitura do Rio de Janeiro, que consolida dados de saúde, educação, assistência social e dezenas de outros sistemas municipais. A qualidade, confiabilidade e rastreabilidade desses dados são fundamentais para políticas públicas baseadas em evidências.
-
-Como Cientista de Dados, você liderará a modelagem analítica e a governança de dados que orientam decisões para milhões de cariocas. A **engenharia de analytics** — transformação, teste e documentação de dados — é a espinha dorsal da função.
-
-Este desafio avalia suas habilidades em **modelagem de dados com dbt**, estratégia de testes e qualidade, SQL analítico e documentação técnica, usando dados educacionais anonimizados que simulam o contexto real do RMI.
+Os dados do case são **anonimizados e sintéticos**. O objetivo aqui é mostrar raciocínio analítico, pipeline reproduzível e documentação honesta sobre limitações — não afirmar conclusões sobre a rede real do Rio.
 
 ---
 
-## Instruções
+## O que está pronto
 
-1. Faça um fork do repositório do desafio para colocar a sua solução
-2. Organize o projeto seguindo as boas práticas de dbt descritas abaixo
-3. Inclua **README.md** explicando abordagem, decisões de arquitetura e como reproduzir
-4. **Entrega**: Siga as instruções de entrega enviadas por email
+| Entrega | Onde |
+|--------|------|
+| Camada raw no BQ + profiling | Seção [Dados e premissas](#dados-e-premissas) |
+| Pipeline dbt (staging → intermediate → mart) | Pasta [`rmi_educacao/`](rmi_educacao/) |
+| **`dbt build` 40/40** (7 models, 33 testes) | `dbt_utils`, `dbt_expectations`, 2 testes singulares |
+| Mart `mart_educacao__absenteismo_escola` | Dataset `educacao_marts` |
+| Notebook EDA + síntese analítica | [`rmi_educacao/notebooks/eda.ipynb`](rmi_educacao/notebooks/eda.ipynb) |
+| Ambiente Python | [`requirements.txt`](requirements.txt) |
 
----
-
-## Dados
-
-Os dados deste desafio representam registros educacionais da rede municipal, **anonimizados e aleatorizados** para fins de avaliação. Eles foram disponibilizados como arquivos Parquet em um bucket do Google Cloud Storage (GCS).
-
-### Tabelas Disponíveis
-
-| Arquivo (GCS) | Descrição | Granularidade |
-|----------------|-----------|---------------|
-| `aluno.parquet` | Cadastro de alunos (IDs anonimizados, faixa etária, bairro anonimizado) | 1 linha por aluno |
-| `escola.parquet` | Cadastro de unidades escolares (IDs anonimizados, tipo, região) | 1 linha por escola |
-| `turma.parquet` | Informações de turmas (série, turno, ano letivo) | 1 linha por turma |
-| `frequencia.parquet` | Registros de frequência escolar | 1 linha por aluno/dia |
-| `avaliacao.parquet` | Notas e avaliações por bimestre | 1 linha por aluno/disciplina/bimestre |
-
-### Tabela Auxiliar Pública
-
-| Tabela (BigQuery) | Descrição |
-|--------------------|-----------|
-| `datario.dados_mestres.bairro` | Cadastro de bairros do Rio de Janeiro |
-
-### Acesso aos dados
-
-Os arquivos Parquet estão disponíveis no bucket GCS:
-
-```
-https://console.cloud.google.com/storage/browser/case_vagas/rmi
-```
-
-Alternativamente, os arquivos podem ser carregados diretamente em um dataset BigQuery pessoal para uso com dbt-bigquery (veja instruções no FAQ).
-
-**⚠️ IMPORTANTE sobre os dados:**
-
-- Os dados foram **anonimizados**: todos os identificadores pessoais (nomes, CPFs, endereços) foram removidos e substituídos por IDs sintéticos
-- Os valores numéricos foram **aleatorizados** (com preservação de distribuições e relações entre tabelas)
-- **Não tente reidentificar** registros ou cruzar com fontes externas
-- Os dados servem para avaliar sua capacidade técnica de modelagem, não para gerar insights reais sobre a rede educacional
+**Pendente de entrega processual:** push final do fork e envio conforme o e-mail do processo seletivo.
 
 ---
 
-## Parte 1: Projeto dbt e Modelagem
+## Resumo em uma página
 
-**Construa um projeto dbt do zero** (`dbt-core` + adapter de sua escolha) que transforme os dados brutos em camadas analíticas.
+**Pergunta:** onde e quando a rede concentra alunos com frequência bimestral **&lt; 75%**?
 
-### 1. Configuração e Estrutura do Projeto
+**Resposta operacional:** mart por **escola × ano letivo × bimestre**, com `%` de alunos distintos abaixo do limiar.
 
-Configure o projeto dbt com sources apontando para os dados disponibilizados. Organize os models seguindo a convenção de camadas staging → intermediate → marts.
+**Decisão central (depois do profiling):** o indicador usa **`avaliacao.frequencia`** (bimestral). Na tabela `frequencia` detalhada (disciplina/mês), neste dataset **não há** linhas abaixo de 75% — ela serve para contexto e evoluções futuras, não para o mart principal. Ver [issue #3](https://github.com/prefeitura-rio/desafio-cientista-dados-peqc/issues/3) do repositório original.
 
-**Entregue**: Projeto dbt funcional (`dbt run` executa sem erros), com `dbt_project.yml` configurado, sources definidas e estrutura de diretórios organizada.
+**Geografia:** não existe `regiao` no raw de `escola`. A agregação é por **`id_escola`** e **hash de bairro**; no EDA, bairro-hash funciona como proxy territorial anonimizado.
 
-### 2. Camada de Staging
-
-Crie models de staging para **pelo menos 4 tabelas** fonte. Aplique limpeza, padronização de nomes, tipagem, tratamento de nulos e filtros básicos de qualidade.
-
-**Entregue**: Models de staging com naming convention consistente, lógica de limpeza documentada e `schema.yml` com descrições das sources e colunas.
-
-### 3. Camada Intermediate
-
-Crie **pelo menos 1 model intermediate** que combine dados de múltiplas fontes. Por exemplo: um modelo que una alunos + matrículas + frequência para calcular métricas de presença por aluno/período.
-
-**Entregue**: Model(s) intermediate com lógica de join documentada (premissas, tipo de join, tratamento de registros órfãos) e justificativa das decisões de modelagem.
-
-### 4. Camada de Marts
-
-Construa **pelo menos 1 mart** orientado a responder uma pergunta analítica relevante para gestores públicos. Sugestões (ou proponha a sua):
-
-- **Absenteísmo crônico por região:** Quais escolas/regiões têm maior taxa de alunos com frequência abaixo de 75%?
-- **Desempenho por perfil de turma:** Como a composição das turmas (tamanho, série, turno) se correlaciona com desempenho nas avaliações?
-
-**Entregue**: Mart(s) materializados como table ou incremental, com `schema.yml` contendo descrições, e uma breve análise dos resultados (pode ser no README ou em um notebook auxiliar).
+**Nomes dos models:** `stg_educacao__*`, `int_educacao__*`, `mart_educacao__*`.
 
 ---
 
-## Parte 2: Testes e Qualidade de Dados
+## Reproduzir o projeto (ordem sugerida)
 
-**Esta é a parte mais importante do desafio.** A confiabilidade dos dados do RMI depende de uma estratégia sólida de testes.
+1. **Python:** venv na pasta pai do fork (ex.: `teste-ds`), instalar [`requirements.txt`](requirements.txt).
+2. **GCP:** projeto BigQuery, `gcloud auth application-default login`, carregar Parquets em `educacao_raw` (comandos abaixo).
+3. **Profile dbt:** copiar [`profiles.yml.example`](profiles.yml.example) ou apontar `DBT_PROFILES_DIR` para o seu `profiles.yml` (projeto `rmi-education-analytics`, location `US`).
+4. **dbt** (sempre dentro de `rmi_educacao/`):
 
-### 5. Testes Genéricos
+```powershell
+cd c:\caminho\para\teste-ds
+.\.venv\Scripts\Activate.ps1
+$env:DBT_PROFILES_DIR = "c:\caminho\para\teste-ds\.dbt"
+$env:GOOGLE_CLOUD_PROJECT = "rmi-education-analytics"
+cd desafio-rmi-ds\desafio-cientista-dados-peqc\rmi_educacao
 
-Aplique testes built-in do dbt (`unique`, `not_null`, `accepted_values`, `relationships`) nos models de staging e marts. A cobertura deve ser intencional — não basta testar tudo mecanicamente, queremos ver critério na escolha do que testar e por quê.
-
-**Entregue**: Testes configurados nos `schema.yml`, todos passando com `dbt test`. Documente brevemente por que cada teste é relevante (pode ser em comentários no YAML ou no README).
-
-### 6. Testes de Regra de Negócio
-
-Crie **pelo menos 2 testes singular ou customizados** que validem regras de negócio educacionais. Exemplos:
-
-- "Nenhum registro de frequência deve ter data anterior à data de matrícula do aluno naquela turma"
-- "Todo aluno com movimentação de tipo 'abandono' deve ter sua última frequência registrada antes da data da movimentação"
-- "A soma de presença + ausência por aluno/dia não deve ultrapassar a carga horária da turma"
-
-**Entregue**: Testes implementados (em `tests/` ou como macros), passando com `dbt test`, com documentação explicando a regra validada e por que ela importa.
-
----
-
-## Parte 3: Documentação e Análise
-
-### 8. Documentação do Projeto
-
-Produza documentação que permita a um novo membro do time entender e dar manutenção ao projeto.
-
-**Entregue**: README.md com instruções de setup e execução, diagrama ou descrição do lineage (staging → intermediate → marts), decisões de arquitetura (materializations, naming conventions, estratégia de testes), trade-offs identificados e o que faria diferente com mais tempo.
-
-### 9. Análise Exploratória (opcional, diferencial)
-
-Elabore um notebook Python complementar com uma análise exploratória dos dados que justifique suas escolhas de modelagem.
-
-**Entregue**: Notebook documentado mostrando padrões encontrados nos dados, anomalias ou problemas de qualidade identificados, e como isso influenciou suas decisões no dbt.
-
----
-
-## Avaliação
-
-Você será avaliado em cada uma das categorias abaixo:
-
-- **Modelagem e arquitetura dbt**
-- **Estratégia de testes e qualidade**
-- **SQL e lógica analítica**
-- **Documentação e comunicação**
-
-Os melhores candidatos serão chamados para a etapa de entrevistas.
-
-**Dica**: profundidade importa mais que completude. Melhor ter menos models com testes excelentes e documentação clara do que muitos models superficiais.
-
-### Diferenciais
-
-- Uso de dbt packages (`dbt_utils`, `dbt_expectations`, `codegen`)
-- Configuração de `freshness` nas sources
-- Uso de tags, hooks ou exposures
-- Testes de data contracts
-- Análise exploratória complementar (Parte 3, questão 9)
-- Configuração de CI com `dbt build` em GitHub Actions
-
----
-
-## Estrutura Sugerida do Repositório
-
-```
-desafio-rmi-ds/
-├── README.md
-├── dbt_project.yml
-├── packages.yml              # (se usar dbt packages)
-├── models/
-│   ├── staging/
-│   │   ├── stg_educacao__aluno.sql
-│   │   ├── stg_educacao__escola.sql
-│   │   ├── ...
-│   │   └── schema.yml
-│   ├── intermediate/
-│   │   ├── int_educacao__aluno_frequencia.sql
-│   │   └── schema.yml
-│   └── marts/
-│       ├── mart_educacao__absenteismo.sql
-│       └── schema.yml
-├── tests/                    # Testes singular
-├── macros/                   # Macros customizadas
-├── seeds/                    # Dados auxiliares (se aplicável)
-├── notebooks/                # (opcional) Análise exploratória
-│   └── eda.ipynb
-├── data/                     # Parquets baixados (não commitar)
-│   └── .gitkeep
-└── requirements.txt
+dbt deps
+dbt debug
+dbt build
 ```
 
+Última validação local: **`dbt build`** ~41s, **40/40 PASS** (6 views + 1 tabela + 33 testes).
+
+5. **EDA (opcional):** abrir [`eda.ipynb`](rmi_educacao/notebooks/eda.ipynb) com o kernel do **`.venv`** (`Python (teste-ds .venv)`). `DATA_SOURCE = "local"` usa Parquets em `desafio-rmi-ds/data/`; `"bigquery"` lê o raw/mart via `pandas_gbq` (precisa de `pip install pandas-gbq` no mesmo venv).
+
 ---
 
-## FAQ
+## Arquitetura dbt (implementada)
 
-**1. Preciso usar BigQuery como warehouse?**
-Sim, BigQuery é o warehouse do projeto. Os Parquets são carregados via `bq load` para dataset raw do BigQuery Sandbox. O importante é que o projeto dbt funcione end-to-end.
+```mermaid
+flowchart LR
+  subgraph raw [educacao_raw]
+    r_aluno[aluno]
+    r_escola[escola]
+    r_turma[turma]
+    r_freq[frequencia]
+    r_aval[avaliacao]
+  end
+  subgraph staging [educacao_staging views]
+    s_aluno[stg_educacao__aluno]
+    s_escola[stg_educacao__escola]
+    s_turma[stg_educacao__turma]
+    s_freq[stg_educacao__frequencia]
+    s_aval[stg_educacao__avaliacao]
+  end
+  subgraph intermediate [educacao_intermediate]
+    int_bim[int_educacao__aluno_frequencia_bimestre]
+  end
+  subgraph marts [educacao_marts]
+    mart[mart_educacao__absenteismo_escola table]
+  end
+  r_aluno --> s_aluno
+  r_escola --> s_escola
+  r_turma --> s_turma
+  r_freq --> s_freq
+  r_aval --> s_aval
+  s_aval --> int_bim
+  s_aluno --> int_bim
+  s_turma --> int_bim
+  s_freq --> int_bim
+  s_escola --> mart
+  int_bim --> mart
+```
 
-**4. Os dados estão anonimizados — posso confiar nas relações entre tabelas?**
-Sim. As chaves de relacionamento (IDs de aluno, escola, turma) foram preservadas consistentemente entre as tabelas. As distribuições estatísticas foram mantidas, mas os valores individuais foram aleatorizados.
+| Camada | Objeto | Papel |
+|--------|--------|--------|
+| Staging | 5 views | `TO_HEX(id_aluno)`, datas, cast de `bimestre`, sources documentados |
+| Intermediate | `int_educacao__aluno_frequencia_bimestre` | Grain aluno×turma×bimestre; dedupe de `avaliacao` (menor `frequencia` em conflito); `id_escola` via vínculo em `frequencia` + fallback por aluno |
+| Mart | `mart_educacao__absenteismo_escola` | `%` alunos &lt; 75% por escola/bimestre |
 
-**5. Preciso fazer todas as partes?**
-Sim, exceto a Parte 3 questão 9 (análise exploratória), que é opcional. Mas profundidade importa mais que completude — melhor fazer menos com excelência.
+Macro [`generate_schema_name`](rmi_educacao/macros/generate_schema_name.sql) mapeia cada camada ao dataset (`educacao_staging`, `educacao_intermediate`, `educacao_marts`).
 
-**6. Posso usar dbt packages?**
-Sim, e é um diferencial! Sugestões: `dbt_utils`, `dbt_expectations`, `codegen`.
+**Pacotes:** [`packages.yml`](rmi_educacao/packages.yml) — `dbt_utils` (unicidade do grain), `dbt_expectations` (faixas 0–100). Rodar `dbt deps` antes do build.
 
+**Testes:** genéricos nos `schema.yml`, mais dois singulares no mart (`tests/`). Detalhes nas descrições dos YAMLs em `models/`.
 
-Boa sorte! 🚀
+---
+
+## Dados e premissas
+
+Profiling em `educacao_raw` após `bq load` dos Parquets ([GCS `case_vagas/rmi`](https://console.cloud.google.com/storage/browser/case_vagas/rmi) ou cópia local em `desafio-rmi-ds/data/` — não versionada).
+
+### Volumes (referência)
+
+| Tabela | Linhas |
+|--------|--------|
+| aluno | 97.044 |
+| turma | 97.044 |
+| escola | 1.558 |
+| frequencia | 2.727.684 |
+| avaliacao | 221.687 |
+
+### O que mudou no caminho para o dbt
+
+| Achado | Tratamento na solução |
+|--------|----------------|
+| `id_aluno` como **BYTES** no BQ | `TO_HEX` no staging |
+| `avaliacao.bimestre` como STRING | `SAFE_CAST` para inteiro |
+| Duplicatas em `avaliacao` no grain bimestral | Dedupe no intermediate (pior frequência) |
+| `frequencia` detalhada sempre alta (~97% min) | Mart de absenteísmo em **`avaliacao`** |
+| Sem `regiao` em `escola` | Mart e EDA por escola / bairro hash |
+| Integridade raw | 0 órfãos frequência→aluno/escola, turma→aluno |
+
+### Duas frequências, dois papéis
+
+- **`frequencia`:** disciplina e período; útil para série temporal no notebook; **0** linhas &lt; 75% aqui.
+- **`avaliacao.frequencia`:** bimestral; **~19,3k** linhas &lt; 75% — base do indicador do edital.
+
+---
+
+## Resultados do mart
+
+Consulta para escolas com algum absenteísmo:
+
+```sql
+SELECT
+  id_escola,
+  bimestre,
+  total_alunos_com_frequencia,
+  total_alunos_frequencia_abaixo_75,
+  pct_alunos_frequencia_abaixo_75
+FROM `rmi-education-analytics.educacao_marts.mart_educacao__absenteismo_escola`
+WHERE pct_alunos_frequencia_abaixo_75 > 0
+ORDER BY pct_alunos_frequencia_abaixo_75 DESC
+LIMIT 10;
+```
+
+Números ilustrativos pós-`dbt build` (dataset sintético):
+
+| Métrica | Ordem de grandeza |
+|---------|-------------------|
+| Células no mart (escola × ano × bimestre) | ~2,1 mil |
+| Média de `%` abaixo de 75% nas células | ~8,6% |
+| Pico em uma célula (exemplo) | 50% (poucos alunos na escola) |
+
+No notebook, a réplica pandas do mart foi comparada ao BigQuery com **diferença zero** no percentual quando `DATA_SOURCE = "bigquery"`.
+
+---
+
+## EDA — o que o notebook fecha
+
+Arquivo: [`rmi_educacao/notebooks/eda.ipynb`](rmi_educacao/notebooks/eda.ipynb) (seções 1–11).
+
+Além de volume, nulos e integridade, a última parte resume:
+
+- **Rede:** ~**8,8%** dos registros bimestrais de avaliação abaixo de 75%; quem está abaixo do corte tende a ter **notas bem menores** que quem está acima.
+- **Bairro (hash da escola):** ranking de áreas com maior `%` de alunos afetados (com filtro de volume mínimo).
+- **Faixa etária:** a faixa **0–5** concentra o maior `%` abaixo de 75%, mas **sem notas** no dado (NaN) — a leitura ali é pela frequência, não pela média de disciplinas.
+- **Conclusão final** na última célula: regra de negócio, território, perfil etário e encaixe com o pipeline dbt.
+
+Isso complementa o mart SQL; não substitui os testes automatizados do dbt.
+
+---
+
+## Infraestrutura e carga raw
+
+### Projeto GCP (exemplo desta solução)
+
+| Item | Valor |
+|------|--------|
+| Projeto | `rmi-education-analytics` |
+| Location | `US` |
+| Datasets | `educacao_raw`, `educacao_staging`, `educacao_intermediate`, `educacao_marts` |
+
+```powershell
+gcloud config set project rmi-education-analytics
+gcloud auth application-default login
+```
+
+Criar datasets (se ainda não existirem):
+
+```powershell
+$GCLOUD = "C:\Users\<usuario>\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin"
+$PROJECT = "rmi-education-analytics"
+$LOCATION = "US"
+
+& "$GCLOUD\bq.cmd" mk --location=$LOCATION --dataset "${PROJECT}:educacao_raw"
+# demais datasets: idem educacao_staging, educacao_intermediate, educacao_marts
+```
+
+### Load dos Parquets
+
+Layout local típico:
+
+```
+desafio-rmi-ds/data/
+├── rmi_aluno
+├── rmi_escola
+├── rmi_turma
+├── rmi_frequencia
+├── rmi_avaliacao
+└── rmi_schema.yml
+```
+
+```powershell
+cd c:\caminho\para\desafio-rmi-ds\data
+$GCLOUD = "C:\Users\<usuario>\AppData\Local\Google\Cloud SDK\google-cloud-sdk\bin"
+
+$loads = @(
+  @{ file = "rmi_aluno";      table = "aluno" }
+  @{ file = "rmi_escola";     table = "escola" }
+  @{ file = "rmi_turma";      table = "turma" }
+  @{ file = "rmi_frequencia"; table = "frequencia" }
+  @{ file = "rmi_avaliacao";  table = "avaliacao" }
+)
+
+foreach ($item in $loads) {
+  & "$GCLOUD\bq.cmd" load --source_format=PARQUET --autodetect `
+    "rmi-education-analytics:educacao_raw.$($item.table)" ".\$($item.file)"
+}
+```
+
+### Profile dbt
+
+- Exemplo: [`profiles.yml.example`](profiles.yml.example) → `%USERPROFILE%\.dbt\profiles.yml`
+- Ou `DBT_PROFILES_DIR` apontando para um diretório com profile `rmi_educacao` (`method: oauth`, `location: US`).
+
+O projeto dbt **não** fica na raiz do fork: entre em **`rmi_educacao/`** antes de rodar `dbt`.
+
+---
+
+## Estrutura do repositório
+
+```
+desafio-cientista-dados-peqc/
+├── README.md                 # este documento
+├── requirements.txt
+├── profiles.yml.example
+└── rmi_educacao/
+    ├── dbt_project.yml
+    ├── packages.yml
+    ├── models/staging|intermediate|marts/educacao/
+    ├── tests/
+    ├── macros/
+    └── notebooks/eda.ipynb
+```
+
+---
+
+## Anexo — queries de profiling
+
+<details>
+<summary><code>frequencia</code> e limiar 75%</summary>
+
+```sql
+SELECT
+  COUNT(*) AS linhas,
+  COUNT(DISTINCT TO_HEX(id_aluno)) AS alunos_distintos,
+  MIN(frequencia) AS min_pct,
+  APPROX_QUANTILES(frequencia, 100)[OFFSET(50)] AS mediana_pct,
+  COUNTIF(frequencia < 75) AS abaixo_75_linhas
+FROM `rmi-education-analytics.educacao_raw.frequencia`;
+```
+
+</details>
+
+<details>
+<summary><code>avaliacao.frequencia</code></summary>
+
+```sql
+SELECT
+  MIN(frequencia) AS min_pct,
+  MAX(frequencia) AS max_pct,
+  COUNTIF(frequencia < 75) AS linhas_abaixo_75
+FROM `rmi-education-analytics.educacao_raw.avaliacao`;
+```
+
+</details>
+
+<details>
+<summary>Órfãos (exemplo)</summary>
+
+```sql
+SELECT COUNT(*) AS freq_sem_aluno
+FROM `rmi-education-analytics.educacao_raw.frequencia` f
+LEFT JOIN `rmi-education-analytics.educacao_raw.aluno` a USING (id_aluno)
+WHERE a.id_aluno IS NULL;
+```
+
+</details>
+
+---
+
+## Evoluções que ficaram de fora (de propósito)
+
+A prioridade foi **um mart bem testado** em vez de vários indicadores rasos.
+
+| Ideia | Por que não entrou agora |
+|-------|---------------------------|
+| `int_educacao__aluno_frequencia_periodo` | Extensão natural pós-case; grain disciplina/mês |
+| Mart por região administrativa | Coluna inexistente no raw |
+| CI com `dbt build` no fork | Melhoria rápida se o repositório virar referência contínua |
+
+---
+
+## Referências
+
+- [Repositório oficial do desafio](https://github.com/prefeitura-rio/desafio-cientista-dados-peqc)
+- [Dados no GCS](https://console.cloud.google.com/storage/browser/case_vagas/rmi)
+- Metadados dos campos: `rmi_schema.yml` (pasta local `data/`)

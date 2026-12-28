@@ -1,0 +1,18 @@
+version: 2
+
+sources:
+  - name: educacao_raw
+    description: Dados educacionais anonimizados carregados via bq load.
+    database: rmi-education-analytics
+    schema: educacao_raw
+    tables:
+      - name: aluno
+        description: Cadastro de alunos (1 linha por aluno no raw).
+      - name: escola
+        description: Unidades escolares.
+      - name: turma
+        description: Vínculo aluno-turma (ano letivo 2000 anonimizado).
+      - name: frequencia
+        description: Frequência por aluno, turma, disciplina e período.
+      - name: avaliacao
+        description: Notas e frequência bimestral por aluno-turma.

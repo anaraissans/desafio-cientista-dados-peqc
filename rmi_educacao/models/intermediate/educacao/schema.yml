@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: int_educacao__aluno_frequencia_bimestre
+    description: >
+      Frequencia percentual por aluno, turma e bimestre (fonte avaliacao), com atributos
+      do aluno, ano letivo da turma e id_escola inferido da tabela de frequencia detalhada.
+      O indicador de absenteismo (frequencia < 75%) usa percentual_frequencia_bimestre.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - id_aluno
+              - id_turma
+              - bimestre
+    columns:
+      - name: id_aluno
+        description: Identificador do aluno (hex).
+        tests:
+          - not_null
+      - name: id_turma
+        description: Identificador da turma.
+        tests:
+          - not_null
+      - name: bimestre
+        description: Bimestre letivo (1 a 4).
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+              quote: false
+      - name: id_escola
+        description: Escola associada ao vinculo aluno-turma via registros de frequencia.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_educacao__escola')
+                field: id_escola
+      - name: percentual_frequencia_bimestre
+        description: Percentual de frequencia no bimestre (0 a 100).
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: flag_frequencia_abaixo_75
+        description: Verdadeiro quando percentual_frequencia_bimestre < 75.

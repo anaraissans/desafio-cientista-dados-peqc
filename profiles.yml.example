@@ -1,0 +1,14 @@
+# Copie para %USERPROFILE%\.dbt\profiles.yml (não commitar credenciais).
+# Ajuste project, dataset e location conforme seu ambiente GCP.
+
+rmi_educacao:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: rmi-education-analytics
+      dataset: educacao_staging
+      location: US
+      threads: 4
+      timeout_seconds: 300

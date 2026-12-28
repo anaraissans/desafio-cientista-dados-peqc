@@ -1,0 +1,40 @@
+# Ambiente
+.venv/
+venv/
+env/
+
+# Cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Variáveis e credenciais
+.env
+.env.*
+!.env.example
+credentials.json
+service-account*.json
+profiles.yml
+
+# dbt
+target/
+dbt_packages/
+dbt_modules/
+logs/
+.user.yml
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Local data
+data/*
+!data/.gitkeep
+*.parquet
+
+# IDE
+.vscode/
+.idea/
+
+# Sistema
+.DS_Store
+Thumbs.db

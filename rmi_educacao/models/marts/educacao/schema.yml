@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: mart_educacao__absenteismo_escola
+    description: >
+      Indicadores de absenteismo (frequencia bimestral < 75%) agregados por escola,
+      ano letivo e bimestre. Destinado a priorizacao de acompanhamento pela gestao.
+    columns:
+      - name: id_escola
+        description: Identificador da unidade escolar.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_educacao__escola')
+                field: id_escola
+      - name: bimestre
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+              quote: false
+      - name: ano_letivo
+        tests:
+          - not_null
+      - name: total_alunos_com_frequencia
+        description: Alunos distintos com percentual de frequencia valido no bimestre.
+        tests:
+          - not_null
+      - name: total_alunos_frequencia_abaixo_75
+        description: Alunos distintos com flag_frequencia_abaixo_75 no bimestre.
+        tests:
+          - not_null
+      - name: pct_alunos_frequencia_abaixo_75
+        description: Percentual de alunos abaixo do limiar de 75% (0 a 100).
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 100
